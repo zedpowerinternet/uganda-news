@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>News Admin Panel</title>
+  <style>
+    :root { --bg:#f4f5f7; --card:#fff; --navy:#0f172a; --red:#dc2626; --text:#111827; --muted:#6b7280; --border:#e5e7eb; }
+    * { box-sizing:border-box; margin:0; padding:0; }
+    body { font-family:system-ui,sans-serif; background:var(--bg); color:var(--text); padding-bottom:60px; }
+    header { background:var(--navy); color:#fff; padding:13px 16px; display:flex; justify-content:space-between; align-items:center; }
+    header a { color:#fff; text-decoration:none; font-size:0.85rem; }
+    .container { max-width:680px; margin:0 auto; padding:14px; display:flex; flex-direction:column; gap:14px; }
+    .card { background:var(--card); border-radius:12px; padding:16px; border:1px solid var(--border); }
+    h2 { font-size:1.05rem; margin-bottom:10px; color:var(--navy); }
+    label { display:block; font-size:0.75rem; font-weight:700; margin:8px 0 3px; }
+    input, select, textarea { width:100%; padding:9px; border:1px solid var(--border); border-radius:8px; font-size:0.85rem; background:#fff; }
+    .row { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+    .btn { background:var(--navy); color:#fff; border:none; padding:10px 14px; border-radius:20px; font-weight:700; font-size:0.85rem; cursor:pointer; margin-top:10px; }
+    .btn.sm { padding:5px 10px; font-size:0.75rem; margin-top:0; }
+    .btn.red { background:var(--red); }
+    .tabs { display:flex; gap:6px; margin-bottom:10px; }
+    .tab { flex:1; padding:9px; border:1px solid var(--border); background:#fff; border-radius:8px; font-weight:700; cursor:pointer; font-size:0.82rem; }
+    .tab.active { background:var(--navy); color:#fff; border-color:var(--navy); }
+    .row-item { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:10px 0; border-bottom:1px solid var(--border); font-size:0.83rem; }
+    .row-item:last-child { border-bottom:none; }
+    .msg { font-size:0.8rem; color:#991b1b; margin-top:6px; }
+  </style>
+</head>
+<body>
+  <header>
+    <a href="/">← News Site</a>
+    <strong>Admin Panel</strong>
+    <span></span>
+  </header>
+  <div class="container" id="app"></div>
+
+  <script>
+    let creds = { email: '', password: '' };
+    let tab = 'articles';
+    let articles = [];
+    let comments = [];
+    let editingId = null;
+
+    function headers() {
+      return {
+        'Content-Type': 'application/json',
+        'X-Admin-Email': creds.email,
+        'X-Admin-Password': creds.password
+      };
+    }
+
+    async function loginAdmin() {
+      creds.email = document.getElementById('admEmail').value.trim();
+      creds.password = document.getElementById('admPass').value;
+      const res = await fetch('/api/admin/comments', { headers: headers() });
+      if (!res.ok) {
+        document.getElementById('loginMsg').textContent = 'Invalid admin email or password';
+        return;
+      }
+      await loadAdmin();
+    }
+
+    async function loadAdmin() {
+      const [aRes, cRes] = await Promise.all([
+        fetch('/api/articles'),
+        fetch('/api/admin/comments', { headers: headers() })
+      ]);
+      articles = await aRes.json();
+      comments = await cRes.json();
+      render();
+    }
+
+    function setTab(t) { tab = t; render(); }
+
+    async function saveArticle() {
+      const payload = {
+        title: document.getElementById('aTitle').value.trim(),
+        category: document.getElementById('aCat').value,
+        excerpt: document.getElementById('aExcerpt').value.trim(),
+        body: document.getElementById('aBody').value.trim(),
+        image_url: document.getElementById('aImg').value.trim(),
+        author: document.getElementById('aAuthor').value.trim() || 'Editorial',
+        is_breaking: document.getElementById('aBreaking').checked
+      };
+      const url = editingId ? `/api/admin/articles/${editingId}` : '/api/admin/articles';
+      const method = editingId ? 'PUT' : 'POST';
+      const res = await fetch(url, { method, headers: headers(), body: JSON.stringify(payload) });
+      if (res.ok) { editingId = null; await loadAdmin(); }
+      else alert('Save failed');
+    }
+
+    async function deleteArticle(id) {
+      if (!confirm('Delete this article and its comments?')) return;
+      await fetch(`/api/admin/articles/${id}`, { method: 'DELETE', headers: headers() });
+      await loadAdmin();
+    }
+
+    async function deleteComment(id) {
+      await fetch(`/api/admin/comments/${id}`, { method: 'DELETE', headers: headers() });
+      await loadAdmin();
+    }
+
+    function editArticle(a) {
+      editingId = a.id;
+      render();
+      setTimeout(() => {
+        document.getElementById('aTitle').value = a.title;
+        document.getElementById('aCat').value = a.category;
+        document.getElementById('aExcerpt').value = a.excerpt || '';
+        document.getElementById('aBody').value = a.body || '';
+        document.getElementById('aImg').value = a.image_url || '';
+        document.getElementById('aAuthor').value = a.author || 'Editorial';
+        document.getElementById('aBreaking').checked = !!a.is_breaking;
+      }, 50);
+    }
+
+    function render() {
+      const app = document.getElementById('app');
+      if (!creds.email || !creds.password) {
+        app.innerHTML = `
+          <div class="card">
+            <h2>Admin Login</h2>
+            <label>Email</label>
+            <input id="admEmail" value="zedpowerinternet@gmail.com">
+            <label>Password</label>
+            <input id="admPass" type="password" placeholder="admin123">
+            <button class="btn" onclick="loginAdmin()">Login</button>
+            <div id="loginMsg" class="msg"></div>
+          </div>`;
+        return;
+      }
+
+      app.innerHTML = `
+        <div class="tabs">
+          <button class="tab ${tab === 'articles' ? 'active' : ''}" onclick="setTab('articles')">Articles (${articles.length})</button>
+          <button class="tab ${tab === 'comments' ? 'active' : ''}" onclick="setTab('comments')">Comments (${comments.length})</button>
+        </div>
+
+        ${tab === 'articles' ? `
+          <div class="card">
+            <h2>${editingId ? 'Edit Article #' + editingId : 'Publish New Article'}</h2>
+            <label>Headline</label><input id="aTitle">
+            <div class="row">
+              <div><label>Category</label>
+                <select id="aCat">
+                  <option>News</option><option>Business</option><option>Sports</option><option>Entertainment</option>
+                </select>
+              </div>
+              <div><label>Author</label><input id="aAuthor" value="Editorial"></div>
+            </div>
+            <label>Short Excerpt</label><textarea id="aExcerpt" rows="2"></textarea>
+            <label>Full Body</label><textarea id="aBody" rows="5"></textarea>
+            <label>Image URL</label><input id="aImg" placeholder="https://...">
+            <label style="display:flex;align-items:center;gap:6px;margin-top:10px;"><input type="checkbox" id="aBreaking" style="width:auto;"> Mark as Breaking News</label>
+            <button class="btn" onclick="saveArticle()">${editingId ? 'Update Article' : 'Publish Article'}</button>
+          </div>
+
+          <div class="card">
+            <h2>All Articles</h2>
+            ${articles.map(a => `
+              <div class="row-item">
+                <div><strong>${a.is_breaking ? '🔴 ' : ''}${a.title}</strong><br><span style="color:#777;">${a.category} · ${a.views || 0} views</span></div>
+                <div style="display:flex;gap:6px;">
+                  <button class="btn sm" onclick='editArticle(${JSON.stringify(a).replace(/'/g, "&#39;")})'>Edit</button>
+                  <button class="btn sm red" onclick="deleteArticle(${a.id})">Del</button>
+                </div>
+              </div>`).join('')}
+          </div>
+        ` : `
+          <div class="card">
+            <h2>All Comments</h2>
+            ${comments.length ? comments.map(c => `
+              <div class="row-item">
+                <div><strong>${c.name}</strong> on Article #${c.article_id}<br><span style="color:#777;">${c.comment}</span></div>
+                <button class="btn sm red" onclick="deleteComment(${c.id})">Del</button>
+              </div>`).join('') : '<p style="color:#777;">No comments yet.</p>'}
+          </div>
+        `}
+      `;
+    }
+
+    render();
+  </script>
+</body>
+</html>
